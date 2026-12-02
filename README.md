@@ -9,6 +9,7 @@ A Windows-first Russian/Ukrainian adaptation and substantial rework of [konlu/st
 - Sprint 25.1 fixes false `Preview failed` messages with Cyrillic Windows profile paths and displays synthesis timing, WAV duration and real-time factor.
 - Sprint 25.1 Voice Studio + Silero preview and playback were confirmed on Windows by the user. Automated CI checks for Python 3.10 and 3.13 passed for the Sprint 26 pull request. Not a production release.
 - **Sprint 26:** `scripts/first_video.py` assembles a RU/UA narrated video from a scene plan, trusted local Silero or existing WAV files, optional local images, scene-level subtitles and the existing FFmpeg renderer. Real end-to-end Windows MP4 playback still requires user verification.
+- **Feature branch (Sprint 29–31):** `scripts/story_to_video.py` goes from one topic to a complete MP4 with optional local image generation (ComfyUI, A1111/Forge or offline procedural art), Ken Burns motion, BGM ducking, dynamic subtitles, vertical 9:16 and NLE exchange exports. See [`docs/STORY_TO_VIDEO_PIPELINE.md`](docs/STORY_TO_VIDEO_PIPELINE.md).
 - Windows 10/11 is the primary target; portable architecture for macOS/Linux is planned.
 
 ## Sprint 26: first video on Windows
@@ -24,6 +25,23 @@ python .\scripts\first_video.py `
 ```
 
 The output is `output/first-video-uk/first-video.mp4`. Use a new output directory for each run. This is an MVP with scene-level timing, not word-level alignment.
+
+## Topic-to-video with local image generation
+
+`scripts/story_to_video.py` generates the story plan, narration, scene images and final video in one command:
+
+```powershell
+python .\scripts\story_to_video.py `
+  --topic "Козацький скарб" `
+  --locale uk `
+  --silero-model C:\StoryStudioModels\v5_cis_base_nostress.pt `
+  --voice ukr_igor `
+  --image-backend pillow `
+  --vertical `
+  --output-dir .\output\cossack-gold-shorts
+```
+
+`--image-backend pillow` creates original offline artwork with Pillow. `auto` first probes a local ComfyUI (`:8188`) or Automatic1111/Forge (`:7860`) server and falls back to procedural art. Omit the flag to keep gradient backgrounds. The pipeline also supports custom image folders, Ken Burns motion, BGM ducking, dynamic subtitles and FCPXML/CapCut/EDL exports. Full options and licensing notes: [`docs/STORY_TO_VIDEO_PIPELINE.md`](docs/STORY_TO_VIDEO_PIPELINE.md).
 
 ## Quick checks (existing Windows working folder)
 

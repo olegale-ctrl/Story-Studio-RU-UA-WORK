@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:fccafb80-cd76-59a5-99d8-e11cd903d027",
+  "serialNumber": "urn:uuid:8e749327-35b8-5d67-a3d0-629d5f64fa9e",
   "version": 1,
   "metadata": {
     "component": {
@@ -84,6 +84,123 @@
         {
           "name": "storystudio:notes",
           "value": "User donation QR code; not for project redistribution"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "storystudio:asset/examples/film_atlantis_plan_uk.json",
+      "name": "examples/film_atlantis_plan_uk.json",
+      "properties": [
+        {
+          "name": "storystudio:register",
+          "value": "ASSET_REGISTER"
+        },
+        {
+          "name": "storystudio:type",
+          "value": "text"
+        },
+        {
+          "name": "storystudio:source",
+          "value": "original-project"
+        },
+        {
+          "name": "storystudio:license",
+          "value": "Project original content"
+        },
+        {
+          "name": "storystudio:commercial-use",
+          "value": "APPROVED"
+        },
+        {
+          "name": "storystudio:redistribution",
+          "value": "APPROVED"
+        },
+        {
+          "name": "storystudio:status",
+          "value": "APPROVED"
+        },
+        {
+          "name": "storystudio:notes",
+          "value": "Original Ukrainian Atlantis test-film narration"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "storystudio:asset/examples/first_video_plan_ru.json",
+      "name": "examples/first_video_plan_ru.json",
+      "properties": [
+        {
+          "name": "storystudio:register",
+          "value": "ASSET_REGISTER"
+        },
+        {
+          "name": "storystudio:type",
+          "value": "text"
+        },
+        {
+          "name": "storystudio:source",
+          "value": "original-project"
+        },
+        {
+          "name": "storystudio:license",
+          "value": "Project original content"
+        },
+        {
+          "name": "storystudio:commercial-use",
+          "value": "APPROVED"
+        },
+        {
+          "name": "storystudio:redistribution",
+          "value": "APPROVED"
+        },
+        {
+          "name": "storystudio:status",
+          "value": "APPROVED"
+        },
+        {
+          "name": "storystudio:notes",
+          "value": "Original RU scene plan; no third-party text"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "storystudio:asset/examples/first_video_plan_uk.json",
+      "name": "examples/first_video_plan_uk.json",
+      "properties": [
+        {
+          "name": "storystudio:register",
+          "value": "ASSET_REGISTER"
+        },
+        {
+          "name": "storystudio:type",
+          "value": "text"
+        },
+        {
+          "name": "storystudio:source",
+          "value": "original-project"
+        },
+        {
+          "name": "storystudio:license",
+          "value": "Project original content"
+        },
+        {
+          "name": "storystudio:commercial-use",
+          "value": "APPROVED"
+        },
+        {
+          "name": "storystudio:redistribution",
+          "value": "APPROVED"
+        },
+        {
+          "name": "storystudio:status",
+          "value": "APPROVED"
+        },
+        {
+          "name": "storystudio:notes",
+          "value": "Original UK scene plan; no third-party text"
         }
       ]
     },

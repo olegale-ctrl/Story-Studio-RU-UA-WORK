@@ -1,3 +1,31 @@
+# Next session — Sprint 31 story-image pipeline (2026-12-02)
+
+Branch `sprint/31-story-images` (based on `sprint/29-provider-reconcile`).
+Feature line now has topic-to-video, Ken Burns, BGM ducking, NLE exports,
+local image generation and the ADR-0009 VoiceProvider contract.
+
+- `python -m unittest tests.test_image_gen tests.test_film_art tests.test_sprint29_story_generator -v` → 19/19 OK.
+- `python -m unittest discover -s tests -q` → 163 tests OK.
+- `python -m pytest -q tests --basetemp C:\Temp\pytest_ascii_story` → 176 passed, 15 subtests passed.
+- `python scripts/generate_sbom.py --check` → SBOM OK.
+- Failed runs delete their partial output tree; an existing output directory is never modified.
+
+**Next user validation gate:** on Windows run the offline Pillow route on a fresh
+output folder, inspect the art and the final MP4:
+
+```powershell
+python .\scripts\story_to_video.py `
+  --topic "Козацький скарб" --locale uk `
+  --silero-model C:\StoryStudioModels\v5_cis_base_nostress.pt --voice ukr_igor `
+  --image-backend pillow --vertical --output-dir .\output\cossack-gold-shorts
+```
+
+If ComfyUI or A1111/Forge is available, repeat with `--image-backend auto`.
+Then decide whether to merge the feature line into `main`; main-line Stage 1/2
+license, SBOM and ADR-0009 documents are still on a separate line.
+
+---
+
 # Next session — Sprint 26 first-video pipeline (2026-11-03)
 
 Windows Sprint 25.1 Silero Ukrainian preview verified by user: Preview ready, WAV 2.2 s, synthesis 11.2 s, RTF 5.17, playback reported working.

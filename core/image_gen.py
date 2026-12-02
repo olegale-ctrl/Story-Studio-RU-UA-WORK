@@ -27,8 +27,11 @@ Usage:
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
+import math
+import random
 import time
 import urllib.error
 import urllib.request
@@ -37,6 +40,7 @@ from pathlib import Path
 from typing import List, Literal, Optional
 
 BackendType = Literal["comfyui", "a1111", "pillow"]
+BACKENDS = ("comfyui", "a1111", "pillow")
 
 # ---------------------------------------------------------------------------
 # Probe: check which backends are available
@@ -239,49 +243,104 @@ def _a1111_txt2img(
 # Pillow fallback procedural art
 # ---------------------------------------------------------------------------
 
-def _pillow_placeholder(
+def _seed_for(scene_index: int, prompt: str) -> int:
+    """Stable seed so the same plan produces the same fallback artwork."""
+    digest = hashlib.sha256(f"{scene_index}:{prompt}".encode("utf-8")).hexdigest()
+    return int(digest[:16], 16)
+
+
+def _mix(color_a: tuple[int, int, int], color_b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    return tuple(int(a + (b - a) * t) for a, b in zip(color_a, color_b))
+
+
+def _pillow_procedural(
     scene_index: int,
     prompt: str,
     width: int,
     height: int,
 ) -> bytes:
-    """Generate a simple gradient placeholder using Pillow. Zero dependencies beyond PIL."""
+    """Generate original cinematic abstract art with Pillow.
+
+    This is the offline fallback when no local diffusion backend is running.
+    The output is deterministic for the same prompt/scene and contains no
+    external imagery, fonts or text, so it can be safely used in rendered
+    videos without attribution or encoding problems.
+    """
     try:
-        from PIL import Image, ImageDraw, ImageFont
+        from PIL import Image, ImageDraw
     except ImportError:
         raise RuntimeError("Pillow is required for fallback image generation: pip install Pillow")
 
-    # Colour palettes per scene index (cycling)
+    rng = random.Random(_seed_for(scene_index, prompt))
     palettes = [
-        ((10, 15, 60), (80, 120, 200)),   # deep blue night
-        ((60, 20, 10), (200, 90, 30)),    # warm amber / fire
-        ((10, 40, 10), (40, 120, 60)),    # forest green
-        ((40, 10, 50), (100, 40, 140)),   # purple dusk
-        ((10, 50, 60), (30, 130, 160)),   # teal ocean
+        # (sky top, sky bottom, accent, ground)
+        ((7, 12, 34), (76, 112, 168), (242, 186, 96), (10, 20, 36)),
+        ((48, 16, 12), (196, 92, 38), (255, 214, 128), (34, 14, 12)),
+        ((6, 24, 28), (34, 106, 112), (126, 226, 196), (7, 30, 30)),
+        ((28, 12, 42), (104, 54, 138), (236, 150, 210), (24, 10, 34)),
+        ((4, 20, 46), (24, 74, 122), (168, 220, 255), (5, 18, 32)),
     ]
-    top_col, bot_col = palettes[scene_index % len(palettes)]
+    sky_top, sky_bottom, accent, ground = palettes[scene_index % len(palettes)]
 
     img = Image.new("RGB", (width, height))
     draw = ImageDraw.Draw(img)
-    for y in range(height):
-        t = y / height
-        r = int(top_col[0] + (bot_col[0] - top_col[0]) * t)
-        g = int(top_col[1] + (bot_col[1] - top_col[1]) * t)
-        b = int(top_col[2] + (bot_col[2] - top_col[2]) * t)
-        draw.line([(0, y), (width, y)], fill=(r, g, b))
 
-    # Print prompt excerpt as text overlay
-    excerpt = prompt[:80] + ("…" if len(prompt) > 80 else "")
-    try:
-        font = ImageFont.truetype("arial.ttf", max(14, width // 60))
-    except Exception:
-        font = ImageFont.load_default()
+    # Sky gradient
+    horizon = int(height * rng.uniform(0.52, 0.66))
+    for y in range(horizon):
+        t = y / max(1, horizon - 1)
+        draw.line([(0, y), (width, y)], fill=_mix(sky_top, sky_bottom, t))
 
-    # Text shadow
-    tx, ty = width // 20, height // 2
-    draw.text((tx + 2, ty + 2), excerpt, font=font, fill=(0, 0, 0, 180))
-    draw.text((tx, ty), excerpt, font=font, fill=(240, 240, 240))
-    draw.text((tx, ty + 40), f"[Scene {scene_index + 1} — Pillow placeholder]", font=font, fill=(180, 180, 100))
+    # Ground gradient below the horizon
+    ground_top = _mix(ground, sky_bottom, 0.18)
+    for y in range(horizon, height):
+        t = (y - horizon) / max(1, height - horizon - 1)
+        draw.line([(0, y), (width, y)], fill=_mix(ground_top, (0, 0, 0), t * 0.65))
+
+    # Stars in the upper sky (subtle, deterministic)
+    for _ in range(70):
+        sx = rng.randrange(width)
+        sy = rng.randrange(max(1, horizon // 2))
+        shade = rng.randint(150, 255)
+        draw.point((sx, sy), fill=(shade, shade, min(255, shade + 10)))
+
+    # Glow source (sun/moon) with a soft alpha-blended halo
+    glow_x = int(width * rng.uniform(0.18, 0.82))
+    glow_y = int(horizon * rng.uniform(0.30, 0.80))
+    glow_radius = max(6, int(min(width, height) * rng.uniform(0.035, 0.085)))
+    glow_size = glow_radius * 6 + 8
+    glow_half = glow_size // 2
+    matte = Image.new("L", (glow_size, glow_size), 0)
+    matte_draw = ImageDraw.Draw(matte)
+    for radius in range(glow_half, 0, -1):
+        t = radius / glow_half
+        matte_draw.ellipse(
+            [glow_half - radius, glow_half - radius, glow_half + radius, glow_half + radius],
+            fill=int(235 * (1.0 - t) ** 1.7),
+        )
+    glow_layer = Image.new("RGB", (glow_size, glow_size), accent)
+    img.paste(glow_layer, (glow_x - glow_half, glow_y - glow_half), matte)
+
+    # Thin horizon mist
+    for i in range(3):
+        y = horizon - 2 + i
+        draw.line([(0, y), (width, y)], fill=_mix(sky_bottom, accent, 0.10 + i * 0.05))
+
+    # Layered hills/mountains with sine-based skylines
+    layer_base = horizon
+    for layer in range(3):
+        base_y = layer_base + int((height - horizon) * layer * 0.16)
+        amplitude = max(6, int(height * rng.uniform(0.03, 0.10) * (1.0 - layer * 0.18)))
+        phase = rng.uniform(0.0, math.tau)
+        frequency = rng.uniform(0.9, 2.4)
+        step = max(2, width // 80)
+        points = [(0, height), (0, base_y)]
+        for x in range(0, width + step, step):
+            wave = 0.5 + 0.5 * math.sin(phase + (x / max(1, width)) * math.tau * frequency)
+            points.append((x, base_y - int(amplitude * wave)))
+        points.append((width, height))
+        layer_color = _mix(ground_top, (0, 0, 0), 0.18 + layer * 0.20)
+        draw.polygon(points, fill=layer_color)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -331,6 +390,11 @@ def generate_image(
             "oversaturated, text, watermark, signature, logo"
         )
 
+    if backend not in BACKENDS:
+        raise ValueError(f"Unknown image backend: {backend!r}; expected one of {', '.join(BACKENDS)}")
+    if width < 16 or height < 16:
+        raise ValueError("Image dimensions must be at least 16x16")
+
     if backend == "comfyui":
         return _comfyui_txt2img(
             prompt, negative_prompt,
@@ -344,7 +408,7 @@ def generate_image(
             width=width, height=height, steps=steps, cfg=cfg, seed=seed, timeout=timeout,
         )
     else:  # pillow
-        return _pillow_placeholder(scene_index, prompt, width, height)
+        return _pillow_procedural(scene_index, prompt, width, height)
 
 
 def generate_images_for_plan(
@@ -375,6 +439,8 @@ def generate_images_for_plan(
     List of Path objects (one per scene, in order).
     """
     output_dir = Path(output_dir)
+    if backend is not None and backend not in BACKENDS:
+        raise ValueError(f"Unknown image backend: {backend!r}; expected one of {', '.join(BACKENDS)}")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Auto-detect backend if not forced
@@ -425,8 +491,8 @@ def generate_images_for_plan(
             print(f"            Saved: {out_path}  ({elapsed:.1f}s)")
         except Exception as exc:
             print(f"[image_gen] WARNING: Failed to generate scene {i+1}: {exc}")
-            print(f"[image_gen]          Falling back to Pillow placeholder.")
-            png_bytes = _pillow_placeholder(i, raw_prompt, width, height)
+            print(f"[image_gen]          Falling back to offline procedural art.")
+            png_bytes = _pillow_procedural(i, raw_prompt, width, height)
             out_path.write_bytes(png_bytes)
 
         paths.append(out_path)

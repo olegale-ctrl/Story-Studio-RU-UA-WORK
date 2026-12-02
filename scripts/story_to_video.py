@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -21,8 +22,78 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.image_gen import generate_images_for_plan
 from core.story_generator import generate_story
 from scripts.first_video import build
+
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".ppm")
+IMAGE_BACKENDS = ("none", "auto", "comfyui", "a1111", "pillow")
+
+
+def _natural_key(path: Path) -> list[object]:
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", path.name)]
+
+
+def assign_images_from_dir(images_dir: Path, scene_count: int) -> list[str]:
+    """Return image filenames in natural order for plan scenes.
+
+    A custom images folder is matched to scenes by sorted filename, e.g.
+    ``frame1.png, frame2.png, frame10.png``. Extra files are ignored.
+    """
+    if not images_dir.is_dir():
+        raise FileNotFoundError(f"Images directory missing: {images_dir}")
+    files = sorted(
+        (p for p in images_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS),
+        key=_natural_key,
+    )
+    if len(files) < scene_count:
+        raise ValueError(
+            f"Images directory needs at least {scene_count} images "
+            f"({', '.join(IMAGE_EXTENSIONS)}), found {len(files)}: {images_dir}"
+        )
+    return [p.name for p in files[:scene_count]]
+
+
+def generate_plan_images(
+    story_plan,
+    output_dir: Path,
+    *,
+    backend: str,
+    width: int,
+    height: int,
+    comfyui_url: str,
+    a1111_url: str,
+    checkpoint: str,
+    steps: int,
+    cfg: float,
+    seed: int,
+    timeout: int,
+) -> Path | None:
+    """Generate one image per scene; return the folder used by first_video."""
+    images_dir = output_dir / "images"
+    try:
+        paths = generate_images_for_plan(
+            story_plan,
+            images_dir,
+            backend=None if backend == "auto" else backend,
+            comfyui_url=comfyui_url,
+            a1111_url=a1111_url,
+            checkpoint=checkpoint,
+            width=width,
+            height=height,
+            steps=steps,
+            cfg=cfg,
+            seed=seed,
+            timeout=timeout,
+        )
+    except Exception as exc:
+        shutil.rmtree(images_dir, ignore_errors=True)
+        print(f"[!] Image generation skipped: {exc}")
+        return None
+
+    for scene, path in zip(story_plan.scenes, paths):
+        scene.image = path.name
+    return images_dir
 
 
 def run_story_to_video(
@@ -35,6 +106,16 @@ def run_story_to_video(
     voice: str | None = None,
     audio_dir: Path | None = None,
     images_dir: Path | None = None,
+    image_backend: str = "none",
+    comfyui_url: str = "http://127.0.0.1:8188",
+    a1111_url: str = "http://127.0.0.1:7860",
+    checkpoint: str = "Realistic_Vision_V5.1.safetensors",
+    image_width: int | None = None,
+    image_height: int | None = None,
+    image_steps: int = 20,
+    image_cfg: float = 7.0,
+    image_seed: int = -1,
+    image_timeout: int = 300,
     vertical: bool = False,
     motion: bool = True,
     bgm_path: Path | None = None,
@@ -54,89 +135,124 @@ def run_story_to_video(
     """Execute the end-to-end topic-to-video workflow with optional NLE exports."""
     if output_dir.exists():
         raise FileExistsError(f"Output directory already exists: {output_dir}")
+    if image_backend not in IMAGE_BACKENDS:
+        raise ValueError(
+            f"Unknown image backend: {image_backend!r}; expected one of {', '.join(IMAGE_BACKENDS)}"
+        )
 
     output_dir.mkdir(parents=True)
 
-    print(f"[*] Generating screenplay for topic: '{topic}' ({locale.upper()})...")
-    story_plan = generate_story(
-        topic=topic,
-        locale=locale,
-        style=style,
-        api_url=llm_url,
-        model=llm_model,
-        api_key=llm_api_key,
-    )
+    try:
+        print(f"[*] Generating screenplay for topic: '{topic}' ({locale.upper()})...")
+        story_plan = generate_story(
+            topic=topic,
+            locale=locale,
+            style=style,
+            api_url=llm_url,
+            model=llm_model,
+            api_key=llm_api_key,
+        )
 
-    # Save comprehensive story plan with visual prompts
-    story_plan_file = output_dir / "story_plan.json"
-    story_plan_file.write_text(
-        json.dumps(story_plan.to_dict(), ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    print(f"[+] Screenplay created: {len(story_plan.scenes)} scenes")
-    print(f"    Saved story plan with visual prompts: {story_plan_file}")
+        # Determine resolution before generating scene images at the same aspect.
+        if vertical:
+            w = width if width is not None else 720
+            h = height if height is not None else 1280
+        else:
+            w = width if width is not None else 1280
+            h = height if height is not None else 720
 
-    # Generate standard first_video.py plan
-    first_video_plan = output_dir / "plan.json"
-    first_video_plan.write_text(
-        json.dumps(story_plan.to_first_video_plan(), ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+        effective_images_dir = images_dir
+        if images_dir is not None:
+            if all(not scene.image for scene in story_plan.scenes):
+                names = assign_images_from_dir(images_dir, len(story_plan.scenes))
+                for scene, name in zip(story_plan.scenes, names):
+                    scene.image = name
+            print(f"[*] Using custom scene images: {images_dir}")
+        elif image_backend != "none":
+            image_w = image_width if image_width is not None else w
+            image_h = image_height if image_height is not None else h
+            print(f"[*] Generating scene images ({image_backend}, {image_w}x{image_h})...")
+            effective_images_dir = generate_plan_images(
+                story_plan,
+                output_dir,
+                backend=image_backend,
+                width=image_w,
+                height=image_h,
+                comfyui_url=comfyui_url,
+                a1111_url=a1111_url,
+                checkpoint=checkpoint,
+                steps=image_steps,
+                cfg=image_cfg,
+                seed=image_seed,
+                timeout=image_timeout,
+            )
 
-    # Determine resolution
-    if vertical:
-        w = width if width is not None else 720
-        h = height if height is not None else 1280
-    else:
-        w = width if width is not None else 1280
-        h = height if height is not None else 720
+        # Save comprehensive story plan with visual prompts (and generated image names)
+        story_plan_file = output_dir / "story_plan.json"
+        story_plan_file.write_text(
+            json.dumps(story_plan.to_dict(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print(f"[+] Screenplay created: {len(story_plan.scenes)} scenes")
+        print(f"    Saved story plan with visual prompts: {story_plan_file}")
 
-    print(f"[*] Rendering video ({w}x{h}, motion={motion}, ducking={ducking})...")
-    render_dir = output_dir / "render"
-    proj_file, video_file = build(
-        first_video_plan,
-        render_dir,
-        audio_dir=audio_dir,
-        images_dir=images_dir,
-        silero_model=silero_model,
-        voice=voice,
-        render=True,
-        width=w,
-        height=h,
-        motion=motion,
-        bgm_path=bgm_path,
-        bgm_volume=bgm_volume,
-        ducking=ducking,
-        sub_chunk_words=sub_words,
-        export_fcpxml_flag=export_fcpxml_flag,
-        export_capcut_flag=export_capcut_flag,
-        export_edl_flag=export_edl_flag,
-        export_nle=export_nle,
-    )
+        # Generate standard first_video.py plan
+        first_video_plan = output_dir / "plan.json"
+        first_video_plan.write_text(
+            json.dumps(story_plan.to_first_video_plan(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
 
-    # Move NLE project files to output root for easy opening
-    if (render_dir / "project.fcpxml").is_file():
-        (render_dir / "project.fcpxml").rename(output_dir / "project.fcpxml")
-        print(f"[NLE] DaVinci Resolve / Kdenlive project: {output_dir / 'project.fcpxml'}")
+        print(f"[*] Rendering video ({w}x{h}, motion={motion}, ducking={ducking})...")
+        render_dir = output_dir / "render"
+        proj_file, video_file = build(
+            first_video_plan,
+            render_dir,
+            audio_dir=audio_dir,
+            images_dir=effective_images_dir,
+            silero_model=silero_model,
+            voice=voice,
+            render=True,
+            width=w,
+            height=h,
+            motion=motion,
+            bgm_path=bgm_path,
+            bgm_volume=bgm_volume,
+            ducking=ducking,
+            sub_chunk_words=sub_words,
+            export_fcpxml_flag=export_fcpxml_flag,
+            export_capcut_flag=export_capcut_flag,
+            export_edl_flag=export_edl_flag,
+            export_nle=export_nle,
+        )
 
-    if (render_dir / "capcut_draft").is_dir():
-        if (output_dir / "capcut_draft").exists():
-            shutil.rmtree(output_dir / "capcut_draft")
-        (render_dir / "capcut_draft").rename(output_dir / "capcut_draft")
-        print(f"[NLE] CapCut Desktop Draft: {output_dir / 'capcut_draft'}")
+        # Move NLE project files to output root for easy opening
+        if (render_dir / "project.fcpxml").is_file():
+            (render_dir / "project.fcpxml").rename(output_dir / "project.fcpxml")
+            print(f"[NLE] DaVinci Resolve / Kdenlive project: {output_dir / 'project.fcpxml'}")
 
-    if (render_dir / "project.edl").is_file():
-        (render_dir / "project.edl").rename(output_dir / "project.edl")
-        print(f"[NLE] CMX 3600 EDL: {output_dir / 'project.edl'}")
+        if (render_dir / "capcut_draft").is_dir():
+            if (output_dir / "capcut_draft").exists():
+                shutil.rmtree(output_dir / "capcut_draft")
+            (render_dir / "capcut_draft").rename(output_dir / "capcut_draft")
+            print(f"[NLE] CapCut Desktop Draft: {output_dir / 'capcut_draft'}")
 
-    # Move final video to root of output_dir for clean access
-    final_video = None
-    if video_file and video_file.is_file():
-        final_video = output_dir / "final_story_video.mp4"
-        video_file.rename(final_video)
-        print(f"[SUCCESS] Video ready: {final_video}")
+        if (render_dir / "project.edl").is_file():
+            (render_dir / "project.edl").rename(output_dir / "project.edl")
+            print(f"[NLE] CMX 3600 EDL: {output_dir / 'project.edl'}")
 
-    return story_plan_file, final_video
+        # Move final video to root of output_dir for clean access
+        final_video = None
+        if video_file and video_file.is_file():
+            final_video = output_dir / "final_story_video.mp4"
+            video_file.rename(final_video)
+            print(f"[SUCCESS] Video ready: {final_video}")
+
+        return story_plan_file, final_video
+    except BaseException:
+        print(f"[!] Run failed; removed partial output: {output_dir}", file=sys.stderr)
+        shutil.rmtree(output_dir, ignore_errors=True)
+        raise
 
 
 def main(argv=None) -> int:
@@ -153,7 +269,20 @@ def main(argv=None) -> int:
     p.add_argument("--voice", help="Silero speaker (e.g. ukr_igor, ru_dmitriy)")
 
     # Visuals & Format
-    p.add_argument("--images-dir", type=Path, help="Optional folder with custom frame images")
+    p.add_argument("--images-dir", type=Path, help="Folder with custom scene images (sorted by filename)")
+    p.add_argument("--image-backend", choices=list(IMAGE_BACKENDS), default="none",
+                   help="Scene image source: none=gradient backgrounds (default), auto=probe local ComfyUI/A1111 "
+                        "then procedural fallback, or force comfyui/a1111/pillow")
+    p.add_argument("--comfyui-url", default="http://127.0.0.1:8188", help="Local ComfyUI base URL")
+    p.add_argument("--a1111-url", default="http://127.0.0.1:7860", help="Local Automatic1111/Forge base URL")
+    p.add_argument("--checkpoint", default="Realistic_Vision_V5.1.safetensors",
+                   help="Checkpoint filename already installed in the local image backend")
+    p.add_argument("--image-width", type=int, default=None, help="Generated image width (defaults to render width)")
+    p.add_argument("--image-height", type=int, default=None, help="Generated image height (defaults to render height)")
+    p.add_argument("--image-steps", type=int, default=20, help="Diffusion sampling steps (default 20)")
+    p.add_argument("--image-cfg", type=float, default=7.0, help="Diffusion CFG scale (default 7.0)")
+    p.add_argument("--image-seed", type=int, default=-1, help="Fixed seed for reproducible art; -1 = random")
+    p.add_argument("--image-timeout", type=int, default=300, help="Seconds to wait per image generation")
     p.add_argument("--vertical", action="store_true", help="Render in 9:16 vertical format for Shorts/Reels/TikTok")
     p.add_argument("--no-motion", action="store_true", help="Disable Ken Burns camera motion")
     p.add_argument("--width", type=int, default=None)
@@ -188,6 +317,16 @@ def main(argv=None) -> int:
             voice=args.voice,
             audio_dir=args.audio_dir,
             images_dir=args.images_dir,
+            image_backend=args.image_backend,
+            comfyui_url=args.comfyui_url,
+            a1111_url=args.a1111_url,
+            checkpoint=args.checkpoint,
+            image_width=args.image_width,
+            image_height=args.image_height,
+            image_steps=args.image_steps,
+            image_cfg=args.image_cfg,
+            image_seed=args.image_seed,
+            image_timeout=args.image_timeout,
             vertical=args.vertical,
             motion=not args.no_motion,
             bgm_path=args.bgm,

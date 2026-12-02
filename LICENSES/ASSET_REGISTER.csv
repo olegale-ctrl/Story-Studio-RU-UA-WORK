@@ -1,3 +1,6 @@
 path,type,source,license,commercial_use,redistribution,status,notes
 assets/sponsor/alipay.png,media,user-provided,,USER CLEARANCE REQUIRED,USER CLEARANCE REQUIRED,REVIEW REQUIRED,User donation QR code; not for project redistribution
 assets/sponsor/wechat-pay.png,media,user-provided,,USER CLEARANCE REQUIRED,USER CLEARANCE REQUIRED,REVIEW REQUIRED,User donation QR code; not for project redistribution
+examples/first_video_plan_ru.json,text,original-project,Project original content,APPROVED,APPROVED,APPROVED,Original RU scene plan; no third-party text
+examples/first_video_plan_uk.json,text,original-project,Project original content,APPROVED,APPROVED,APPROVED,Original UK scene plan; no third-party text
+examples/film_atlantis_plan_uk.json,text,original-project,Project original content,APPROVED,APPROVED,APPROVED,Original Ukrainian Atlantis test-film narration

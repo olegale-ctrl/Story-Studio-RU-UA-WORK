@@ -169,3 +169,17 @@
 - Validation: GitHub Actions CI pending at time of authoring; actual Windows MP4 not tested yet. User validation required before further video quality work.
 - Files: `scripts/first_video.py`, `examples/first_video_plan_ru.json`, `examples/first_video_plan_uk.json`, `tests/test_sprint26.py`, `docs/SPRINT26_FIRST_VIDEO_WINDOWS.md`, four project logs.
 - Next: verify CI; user runs real Silero end-to-end on Windows and checks exported video.
+
+## 2026-12-02 — Sprint 31: story-to-video image pipeline
+
+- Completed the unfinished image-generation draft from `44e441f` and wired it into `scripts/story_to_video.py`.
+- `core/image_gen.py`: added backend validation, deterministic offline procedural artwork (Pillow only, no text/fonts/external imagery), seeded per scene, with a cinematic sky/ground/mountain fallback. Removed the old prompt-text placeholder.
+- `scripts/story_to_video.py`: new `--image-backend {none,auto,comfyui,a1111,pillow}`, local backend URLs, checkpoint/steps/cfg/seed/timeout and image resolution options. Generated filenames are written into `story_plan.json` and `plan.json`; `auto` probes ComfyUI/A1111 and falls back to procedural art; failures leave the gradient route intact.
+- `scripts/story_to_video.py`: a custom `--images-dir` now auto-matches PNG/JPG/PPM files to scenes in natural filename order and rejects folders with too few images.
+- `scripts/generate_film_art.py`: committed the Atlantis test-film artwork generator and gave it a CLI (`--output-dir`, `--width`, `--height`).
+- Added `tests/test_image_gen.py` (6 cases), `tests/test_film_art.py` (3 cases) and six new story-to-video cases. Targeted run: 19/19 OK.
+- Failed runs now remove their freshly created output tree (and never touch an existing directory), so the same output path can be retried; covered by two tests.
+- Verification: `python -m unittest discover -s tests -q` → 163 tests OK; `python -m pytest -q tests` → 176 passed, 15 subtests passed; `python scripts/generate_sbom.py --check` → SBOM OK.
+- Docs: new `docs/STORY_TO_VIDEO_PIPELINE.md`; README and Next Session updated. Licensing: Pillow is MIT and approved; ComfyUI/A1111 checkpoints and generated media remain user-cleared. No voice provider is approved for commercial use.
+- Branch: `sprint/31-story-images`, based on `sprint/29-provider-reconcile` (feature line + ADR-0009 VoiceProvider contract). Main-line license/architecture docs are not merged here.
+- Next: user review of the generated art quality on Windows, optional real ComfyUI run, then decide whether to merge this feature line into `main`.
