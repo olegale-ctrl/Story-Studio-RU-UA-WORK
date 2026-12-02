@@ -76,22 +76,72 @@ def chunk_scene_subtitles(
     return subtitles
 
 
-def get_subtitle_style(width: int, height: int) -> str:
-    """Generate modern, high-visibility ASS subtitle style for horizontal or vertical video."""
-    is_vertical = height > width
-    if is_vertical:
-        # Vertical Shorts/Reels/TikTok: larger font, lifted from bottom UI buttons
-        font_size = max(24, int(height * 0.024))
-        margin_v = max(120, int(height * 0.12))
-        outline = 2.5
-    else:
-        # Horizontal 16:9: cinema bottom third
-        font_size = max(20, int(height * 0.032))
-        margin_v = max(40, int(height * 0.055))
-        outline = 2.0
+def get_subtitle_metrics(width: int, height: int) -> Dict[str, Any]:
+    """Return pixel-based subtitle metrics for a horizontal or vertical frame.
 
-    return (
-        f'FontName=Arial,FontSize={font_size},Bold=1,'
-        'PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,'
-        f'BorderStyle=1,Outline={outline},Shadow=1,Alignment=2,MarginV={margin_v}'
+    The values are written into an ASS file whose PlayRes matches the output
+    resolution, so libass renders them 1:1 instead of scaling SRT's fixed
+    384x288 coordinate system.
+    """
+    if height > width:
+        # Vertical Shorts/Reels/TikTok: larger text, lifted above mobile UI.
+        return {
+            "font_size": max(36, round(height * 0.050)),
+            "margin_v": max(120, round(height * 0.16)),
+            "margin_side": max(24, round(width * 0.045)),
+            "outline": 3.0,
+        }
+    # Horizontal 16:9: cinema bottom third.
+    return {
+        "font_size": max(24, round(height * 0.050)),
+        "margin_v": max(28, round(height * 0.08)),
+        "margin_side": max(24, round(width * 0.03)),
+        "outline": 2.0,
+    }
+
+
+def _ass_timestamp(ms: int) -> str:
+    hours, rest = divmod(max(0, ms), 3_600_000)
+    minutes, rest = divmod(rest, 60_000)
+    seconds, milliseconds = divmod(rest, 1000)
+    return f"{hours}:{minutes:02}:{seconds:02}.{milliseconds // 10:02}"
+
+
+def _ass_escape(text: str) -> str:
+    text = text.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    return text.replace("\n", "\\N")
+
+
+def export_ass(project: Project, *, track_id: str, width: int, height: int) -> str:
+    """Export one subtitle track as ASS with PlayRes equal to the video size."""
+    project.validate()
+    if not isinstance(track_id, str) or not any(t.id == track_id and t.kind == 'subtitle' for t in project.tracks):
+        raise ValueError('unknown subtitle track')
+    metrics = get_subtitle_metrics(width, height)
+    subs = sorted((s for s in project.subtitles if s.track_id == track_id), key=lambda s: (s.start_ms, s.id))
+    header = (
+        '[Script Info]\n'
+        'ScriptType: v4.00+\n'
+        f'PlayResX: {width}\n'
+        f'PlayResY: {height}\n'
+        'WrapStyle: 0\n'
+        'ScaledBorderAndShadow: yes\n'
+        '\n'
+        '[V4+ Styles]\n'
+        'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, '
+        'Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, '
+        'Alignment, MarginL, MarginR, MarginV, Encoding\n'
+        f"Style: Default,Arial,{metrics['font_size']},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
+        f"-1,0,0,0,100,100,0,0,1,{metrics['outline']},1,2,"
+        f"{metrics['margin_side']},{metrics['margin_side']},{metrics['margin_v']},1\n"
+        '\n'
+        '[Events]\n'
+        'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n'
     )
+    lines = [
+        f"Dialogue: 0,{_ass_timestamp(sub.start_ms)},{_ass_timestamp(sub.start_ms + sub.duration_ms)},"
+        f"Default,,0,0,0,,{_ass_escape(sub.text)}"
+        for sub in subs
+    ]
+    return header + '\n'.join(lines) + ('\n' if lines else '')

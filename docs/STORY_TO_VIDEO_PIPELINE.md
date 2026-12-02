@@ -10,8 +10,9 @@ vertical MP4. It is the high-level pipeline above `scripts/first_video.py`.
    (`--llm-url`, `--llm-model`, `--llm-key`).
 2. One scene image per scene (optional — see image backends below).
 3. Narration from a trusted local Silero model or pre-recorded WAV files.
-4. Ken Burns camera motion, dynamic subtitle chunks, optional BGM with
-   sidechain-style ducking.
+4. Ken Burns camera motion, dynamic subtitle chunks sized for horizontal or
+   vertical safe areas (burned from ASS at the output resolution), optional BGM
+   with sidechain-style ducking.
 5. A 16:9 or 9:16 H.264/AAC MP4 with burned subtitles.
 6. Optional editor exchange files: FCPXML (DaVinci Resolve / Kdenlive),
    CapCut Desktop draft, and CMX 3600 EDL.

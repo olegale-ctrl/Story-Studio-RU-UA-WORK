@@ -5,10 +5,11 @@ Feature line now has topic-to-video, Ken Burns, BGM ducking, NLE exports,
 local image generation and the ADR-0009 VoiceProvider contract.
 
 - `python -m unittest tests.test_image_gen tests.test_film_art tests.test_sprint29_story_generator -v` → 19/19 OK.
-- `python -m unittest discover -s tests -q` → 163 tests OK.
-- `python -m pytest -q tests --basetemp C:\Temp\pytest_ascii_story` → 176 passed, 15 subtests passed.
+- `python -m unittest discover -s tests -q` → 165 tests OK.
+- `python -m pytest -q tests --basetemp C:\Temp\pytest_ascii_story` → 178 passed, 15 subtests passed.
 - `python scripts/generate_sbom.py --check` → SBOM OK.
 - Failed runs delete their partial output tree; an existing output directory is never modified.
+- Verified a 720x1280 vertical CLI run: local art, burned subtitles sized for mobile, and a 4.2 s H.264/AAC MP4.
 
 **Next user validation gate:** on Windows run the offline Pillow route on a fresh
 output folder, inspect the art and the final MP4:

@@ -179,7 +179,8 @@
 - `scripts/generate_film_art.py`: committed the Atlantis test-film artwork generator and gave it a CLI (`--output-dir`, `--width`, `--height`).
 - Added `tests/test_image_gen.py` (6 cases), `tests/test_film_art.py` (3 cases) and six new story-to-video cases. Targeted run: 19/19 OK.
 - Failed runs now remove their freshly created output tree (and never touch an existing directory), so the same output path can be retried; covered by two tests.
-- Verification: `python -m unittest discover -s tests -q` → 163 tests OK; `python -m pytest -q tests` → 176 passed, 15 subtests passed; `python scripts/generate_sbom.py --check` → SBOM OK.
+- Burned subtitles now use an ASS file with `PlayRes` matching the output resolution. This fixes oversized, overly high subtitles in vertical mode caused by libass scaling SRT's fixed 384x288 coordinate system; subtitle metrics are now true pixels for both orientations.
+- Verification: `python -m unittest discover -s tests -q` → 165 tests OK; `python -m pytest -q tests` → 178 passed, 15 subtests passed; `python scripts/generate_sbom.py --check` → SBOM OK.
 - Docs: new `docs/STORY_TO_VIDEO_PIPELINE.md`; README and Next Session updated. Licensing: Pillow is MIT and approved; ComfyUI/A1111 checkpoints and generated media remain user-cleared. No voice provider is approved for commercial use.
 - Branch: `sprint/31-story-images`, based on `sprint/29-provider-reconcile` (feature line + ADR-0009 VoiceProvider contract). Main-line license/architecture docs are not merged here.
 - Next: user review of the generated art quality on Windows, optional real ComfyUI run, then decide whether to merge this feature line into `main`.

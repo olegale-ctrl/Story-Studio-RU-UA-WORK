@@ -11,7 +11,7 @@ import tempfile
 import subprocess
 from .project_schema import Project
 from .media_paths import validate_media_path
-from .subtitles import export_srt, get_subtitle_style
+from .subtitles import export_ass, export_srt
 from .motion import resolve_shot_motion, camera_at
 
 
@@ -244,11 +244,13 @@ def render_mp4(
     if burn_subtitles:
         if len([t for t in project.tracks if t.kind == 'subtitle']) != 1:
             raise ValueError('burn-in requires exactly one subtitle track')
-        srt = Path(tempdir.name) / 'captions.srt'
         track = next(t for t in project.tracks if t.kind == 'subtitle')
-        srt.write_text(export_srt(project, track_id=track.id), encoding='utf-8')
-        style = get_subtitle_style(width, height)
-        command[command.index('-filter_complex') + 1] = filters + ';[vout]subtitles=captions.srt:force_style=\'' + style + '\'[vburn]'
+        ass = Path(tempdir.name) / 'captions.ass'
+        ass.write_text(
+            export_ass(project, track_id=track.id, width=width, height=height),
+            encoding='utf-8',
+        )
+        command[command.index('-filter_complex') + 1] = filters + ';[vout]subtitles=captions.ass[vburn]'
         command[command.index('-map') + 1] = '[vburn]'
 
     command += ['-c:v', 'libx264', '-crf', str(crf), '-pix_fmt', 'yuv420p', '-r', str(project.fps), '-movflags', '+faststart', '-t', f'{cursor/1000:.3f}', str(output)]

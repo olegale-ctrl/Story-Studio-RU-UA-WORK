@@ -10,7 +10,7 @@ from pathlib import Path
 
 from core.mp4_render import render_mp4
 from core.project_schema import Clip, MediaAsset, Project, Track
-from core.subtitles import chunk_scene_subtitles, get_subtitle_style
+from core.subtitles import chunk_scene_subtitles, get_subtitle_metrics
 from scripts.first_video import build, main
 
 
@@ -44,15 +44,14 @@ class Sprint28BgmSubtitlesTests(unittest.TestCase):
         for a, b in zip(chunks[:-1], chunks[1:]):
             self.assertEqual(a["start_ms"] + a["duration_ms"], b["start_ms"])
 
-    def test_subtitle_style_responsive(self):
-        style_h = get_subtitle_style(1280, 720)
-        style_v = get_subtitle_style(720, 1280)
+    def test_subtitle_metrics_responsive(self):
+        metrics_h = get_subtitle_metrics(1280, 720)
+        metrics_v = get_subtitle_metrics(720, 1280)
 
-        self.assertIn("MarginV=", style_h)
-        self.assertIn("MarginV=", style_v)
-        # Vertical format must have larger bottom margin and outline for mobile UI
-        self.assertGreater(int(style_v.split("MarginV=")[1].split(",")[0]),
-                           int(style_h.split("MarginV=")[1].split(",")[0]))
+        # Vertical format must use larger text and a higher bottom margin for mobile UI
+        self.assertGreater(metrics_v["margin_v"], metrics_h["margin_v"])
+        self.assertGreater(metrics_v["font_size"], metrics_h["font_size"])
+        self.assertGreater(metrics_v["outline"], metrics_h["outline"])
 
     def test_render_with_bgm_and_ducking(self):
         with tempfile.TemporaryDirectory() as td:
